@@ -10,7 +10,7 @@ import {Switch} from '@heroui/react/switch';
 import {Tabs} from '@heroui/react/tabs';
 import {Modal} from '@heroui/react/modal';
 import {Spinner} from '@heroui/react/spinner';
-import {LayoutDashboard, Settings2, Activity, Copy, Play, RotateCw, Square, Check, X, Plus, BookOpen, Download} from 'lucide-react';
+import {LayoutDashboard, Settings2, Activity, Copy, Play, RotateCw, Square, Check, X, Plus, BookOpen, Download, LogOut} from 'lucide-react';
 import {Guide} from './guide.jsx';
 import {startPolling} from './polling.mjs';
 import {gpuMetrics} from './gpu.mjs';
@@ -43,7 +43,7 @@ export function App({initialView='overview'}) {
   const [view,setView]=useState(initialView), [state,setState]=useState(null), [statusError,setStatusError]=useState('');
   const [cfg,setCfg]=useState(null), [dirs,setDirs]=useState([]), [configError,setConfigError]=useState('');
   const [tunnelUrl,setTunnelUrl]=useState(''), [ngrokToken,setNgrokToken]=useState(''), [ngrokState,setNgrokState]=useState({installed:null,authed:false});
-  const [busy,setBusy]=useState(''), [message,setMessage]=useState(null), [confirm,setConfirm]=useState(null);
+  const [busy,setBusy]=useState(''), [message,setMessage]=useState(null), [confirm,setConfirm]=useState(null), [exited,setExited]=useState(false);
   const [tools,setTools]=useState(null), [toolError,setToolError]=useState('');
   const [gpus,setGpus]=useState(null), [gpuNotice,setGpuNotice]=useState(''), [gpuError,setGpuError]=useState('');
   const [logPath,setLogPath]=useState(()=>typeof localStorage==='undefined'?'':localStorage.getItem('mcp-log-path')||'');
@@ -61,7 +61,7 @@ export function App({initialView='overview'}) {
     if(!signal?.aborted){setState(s);setStatusError('')}
   },[]);
   const statusFailed=useCallback(e=>setStatusError(e.message),[]);
-  useAuto(refresh,true,5000,statusFailed);
+  useAuto(refresh,!exited,5000,statusFailed);
 
   // Read configuration once so background refreshes never replace unsaved edits.
   useEffect(()=>{
@@ -75,7 +75,7 @@ export function App({initialView='overview'}) {
     if(!signal.aborted){setGpus(gpuMetrics(g));setGpuNotice(g?.message||'');setGpuError('')}
   },[]);
   const gpuFailed=useCallback(e=>setGpuError(e.message),[]);
-  useAuto(gpuTask,view==='monitor',5000,gpuFailed);
+  useAuto(gpuTask,!exited&&view==='monitor',5000,gpuFailed);
 
   const pid=state?.pid;
   const toolTask=useCallback(async(signal)=>{
@@ -86,7 +86,7 @@ export function App({initialView='overview'}) {
   // A changed gateway PID invalidates the tool list and triggers a fresh request.
   useEffect(()=>{setTools(null);setToolError('')},[pid]);
   const toolTaskForService=useCallback(signal=>toolTask(signal),[toolTask,pid]);
-  useAuto(toolTaskForService,view==='config'&&!!pid,60000,toolsFailed);
+  useAuto(toolTaskForService,!exited&&view==='config'&&!!pid,60000,toolsFailed);
 
   useEffect(()=>{
     const timer=setTimeout(()=>{
@@ -101,21 +101,31 @@ export function App({initialView='overview'}) {
     if(!signal.aborted){setLogText(r.text||'文件为空');setLogError('')}
   },[logMode,settledPath]);
   const logFailed=useCallback(e=>setLogError(e.message),[]);
-  useAuto(logTask,view==='monitor'&&autoLogs&&(logMode!=='project'||!!settledPath),5000,logFailed);
+  useAuto(logTask,!exited&&view==='monitor'&&autoLogs&&(logMode!=='project'||!!settledPath),5000,logFailed);
   useEffect(()=>{if(follow&&logBox.current)logBox.current.scrollTop=logBox.current.scrollHeight},[logText,follow,view]);
   useEffect(()=>{
     if(!message||message.error)return;
     const timer=setTimeout(()=>setMessage(null),5000);return()=>clearTimeout(timer);
   },[message]);
   async function service(action,target='mcp'){await api(target==='tunnel'?'tunnel/'+action:action,{});notify(action==='start'?'已启动':action==='stop'?'已停止':'已重启');await refresh()}
+  async function shutdownManager() {
+    const r = await api('shutdown', { stopServices: true });
+    setExited(true);
+    setStatusError('');
+    notify(r.message);
+    try { window.close(); } catch {}
+  }
   const current=pages.find(p=>p[0]===view)||pages[0], online=!!pid, publicUrl=state?.tunnel?.url;
   return <div className="min-h-screen lg:flex">
     <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r border-separator bg-surface px-4 py-7 lg:flex">
       <div className="mb-10 flex items-center gap-3 px-3"><BrandMark/><p className="text-base font-semibold tracking-tight">AiMcp</p></div>
       <nav className="space-y-1" aria-label="主导航">{pages.map(([id,title,Icon])=><Button key={id} variant={view===id?'secondary':'ghost'} fullWidth className="justify-start" onPress={()=>setView(id)} aria-current={view===id?'page':undefined}><Icon size={18}/>{title}</Button>)}</nav>
+      <div className="mt-auto border-t border-separator pt-4">
+        <Button variant="ghost" fullWidth className="justify-start text-danger" isDisabled={!!busy||exited} onPress={()=>setConfirm('shutdown')}><LogOut size={18}/>退出管理台</Button>
+      </div>
     </aside>
     <div className="min-w-0 flex-1">
-      <nav className="flex gap-2 overflow-x-auto border-b border-separator bg-surface px-5 py-4 lg:hidden" aria-label="移动导航">{pages.map(([id,title])=><Button key={id} size="sm" variant={view===id?'secondary':'ghost'} onPress={()=>setView(id)}>{title}</Button>)}</nav>
+      <nav className="flex gap-2 overflow-x-auto border-b border-separator bg-surface px-5 py-4 lg:hidden" aria-label="移动导航">{pages.map(([id,title])=><Button key={id} size="sm" variant={view===id?'secondary':'ghost'} onPress={()=>setView(id)}>{title}</Button>)}<Button size="sm" variant="ghost" className="ml-auto text-danger" isDisabled={!!busy||exited} onPress={()=>setConfirm('shutdown')}>退出</Button></nav>
       <main className="mx-auto max-w-6xl space-y-6 px-5 py-8 sm:px-10 sm:py-10">
         <h1 className="text-2xl font-semibold">{current[1]}</h1>
         {message&&<div role="status" className={`flex items-start gap-3 rounded-2xl p-4 text-sm ${message.error?'bg-danger-soft text-danger':'bg-success-soft text-success'}`}><p className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-6">{message.text}</p><Button isIconOnly variant="ghost" size="sm" aria-label="关闭提示" onPress={()=>setMessage(null)}><X size={16}/></Button></div>}
@@ -145,7 +155,7 @@ export function App({initialView='overview'}) {
           </Panel>
         </>}
         {view==='config'&&<>
-          <Panel title="隧道配置" action={ngrokState.installed===false?<Button size="sm" variant="primary" isDisabled={!!busy} onPress={()=>run('ngrok-install',async()=>{const r=await api('ngrok-install',{},undefined,180000);setNgrokState({installed:!!r.ngrokInstalled,authed:!!r.ngrokAuthed});notify(r.message)})}>{busy==='ngrok-install'?<Spinner size="sm"/>:<Download size={14}/>}{busy==='ngrok-install'?'安装中…':'安装 ngrok'}</Button>:<Chip size="sm" variant="soft" color={ngrokState.authed?'success':'default'}>{ngrokState.authed?'已认证':'未认证'}</Chip>}>
+          <Panel title="隧道配置" action={ngrokState.installed===false?<Button size="sm" variant="primary" isDisabled={!!busy} onPress={()=>run('ngrok-install',async()=>{const r=await api('ngrok-install',{},undefined,240000);setNgrokState({installed:!!r.ngrokInstalled,authed:!!r.ngrokAuthed});notify(r.message)})}>{busy==='ngrok-install'?<Spinner size="sm"/>:<Download size={14}/>}{busy==='ngrok-install'?'安装中…':'安装 ngrok'}</Button>:<Chip size="sm" variant="soft" color={ngrokState.authed?'success':'default'}>{ngrokState.authed?'已认证':'未认证'}</Chip>}>
             <div className="space-y-5">
               <div>
                 <TextField value={ngrokToken} onChange={setNgrokToken}><Label>ngrok 认证令牌（Authtoken）</Label><Input type="password" variant="secondary" placeholder={ngrokState.authed?'已认证，如需更换可重新粘贴新令牌':'粘贴从 ngrok 官网控制台复制的 Authtoken'}/></TextField>
@@ -159,13 +169,13 @@ export function App({initialView='overview'}) {
               </div>
             </div>
           </Panel>
-          <Panel title="授权目录"><ErrorText text={configError}/><div className="space-y-3">{dirs.map((dir,i)=><div key={i} className="flex gap-2"><Input aria-label={`授权目录 ${i+1}`} variant="secondary" className="min-w-0 flex-1 font-mono text-sm" value={dir} onChange={event=>setDirs(previous=>previous.map((value,j)=>j===i?event.target.value:value))}/><Button isIconOnly variant="ghost" aria-label={`移除目录 ${i+1}`} onPress={()=>setDirs(previous=>previous.filter((_,j)=>j!==i))}><X size={17}/></Button></div>)}</div><div className="mt-5 flex gap-3"><Button variant="secondary" isDisabled={!cfg} onPress={()=>setDirs(previous=>[...previous,''])}><Plus size={16}/>添加目录</Button><Button variant="primary" isDisabled={!!busy||!cfg} onPress={()=>run('save',async()=>{const r=await api('directories',{directories:dirs.map(d=>d.trim()).filter(Boolean)});setDirs(r.directories);setCfg(previous=>({...previous,directories:r.directories}));notify('已保存，重启 MCP 后生效')})}>{busy==='save'?<Spinner size="sm"/>:<Check size={16}/>}保存</Button></div></Panel>
+          <Panel title="授权目录"><ErrorText text={configError}/><p className="mb-3 text-xs text-muted">填写本机已存在的绝对目录路径，例如 <code>D:\Projects\my-app</code>（包含子目录）</p><div className="space-y-3">{dirs.map((dir,i)=><div key={i} className="flex gap-2"><Input aria-label={`授权目录 ${i+1}`} variant="secondary" placeholder="例如：D:\Projects\my-app" className="min-w-0 flex-1 font-mono text-sm" value={dir} onChange={event=>setDirs(previous=>previous.map((value,j)=>j===i?event.target.value:value))}/><Button isIconOnly variant="ghost" aria-label={`移除目录 ${i+1}`} onPress={()=>setDirs(previous=>previous.filter((_,j)=>j!==i))}><X size={17}/></Button></div>)}</div><div className="mt-5 flex gap-3"><Button variant="secondary" isDisabled={!cfg} onPress={()=>setDirs(previous=>[...previous,''])}><Plus size={16}/>添加目录</Button><Button variant="primary" isDisabled={!!busy||!cfg} onPress={()=>run('save',async()=>{const r=await api('directories',{directories:dirs.map(d=>d.trim()).filter(Boolean)});setDirs(r.directories);setCfg(previous=>({...previous,directories:r.directories}));notify('已保存，重启 MCP 后生效')})}>{busy==='save'?<Spinner size="sm"/>:<Check size={16}/>}保存</Button></div></Panel>
           <Card className="p-6"><details><summary className="cursor-pointer font-medium">终端设置</summary><div className="mt-5 space-y-4 text-sm"><p>默认 Shell：<code>{cfg?.defaultShell||'—'}</code></p><p className="text-muted">命令限制</p><p className="break-words font-mono text-xs leading-7">{cfg?.blockedCommands?.join(', ')}</p></div></details></Card>
           <Panel title="MCP 工具" action={tools&&<Chip size="sm" variant="soft">{tools.tools.length}</Chip>}><ErrorText text={toolError}/>{!online?<p className="text-sm text-muted">服务未运行</p>:tools?<div className="divide-y divide-separator">{tools.tools.map(t=><div key={t.name} className="grid gap-1 py-3 sm:grid-cols-2 sm:gap-4"><code className="break-all text-sm">{t.name}</code><p className="text-sm text-muted">{t.title!==t.name?t.title:'—'}</p></div>)}</div>:!toolError&&<Spinner size="sm"/>}</Panel>
         </>}
       </main>
     </div>
-    <Modal isOpen={!!confirm} onOpenChange={open=>{if(!open)setConfirm(null)}}><Modal.Backdrop><Modal.Container size="sm"><Modal.Dialog><Modal.CloseTrigger/><Modal.Header><Modal.Heading>{confirm?.includes('restart')?'重启':'停止'}{confirm?.startsWith('tunnel-')?'隧道':' MCP'}？</Modal.Heading></Modal.Header><Modal.Body><p className="text-sm leading-7 text-muted">{confirm?.startsWith('tunnel-')?'公网连接将暂时中断。':'当前连接将断开，过程输出会话可能丢失。'}</p></Modal.Body><Modal.Footer><Button variant="secondary" onPress={()=>setConfirm(null)}>取消</Button><Button variant="primary" onPress={()=>{const action=confirm;setConfirm(null);run(action,()=>service(action.replace('tunnel-',''),action.startsWith('tunnel-')?'tunnel':'mcp'))}}>确认</Button></Modal.Footer></Modal.Dialog></Modal.Container></Modal.Backdrop></Modal>
+    <Modal isOpen={!!confirm} onOpenChange={open=>{if(!open)setConfirm(null)}}><Modal.Backdrop><Modal.Container size="sm"><Modal.Dialog><Modal.CloseTrigger/><Modal.Header><Modal.Heading>{confirm==='shutdown'?'退出管理台？':(confirm?.includes('restart')?'重启':'停止')+(confirm?.startsWith('tunnel-')?'隧道':' MCP')+'？'}</Modal.Heading></Modal.Header><Modal.Body><p className="text-sm leading-7 text-muted">{confirm==='shutdown'?'将同时停止隧道和 MCP 服务，并关闭后台管理台进程。之后可双击桌面图标重新启动。':confirm?.startsWith('tunnel-')?'公网连接将暂时中断。':'当前连接将断开，过程输出会话可能丢失。'}</p></Modal.Body><Modal.Footer><Button variant="secondary" onPress={()=>setConfirm(null)}>取消</Button><Button variant="primary" onPress={()=>{const action=confirm;setConfirm(null);if(action==='shutdown')run('shutdown',shutdownManager);else run(action,()=>service(action.replace('tunnel-',''),action.startsWith('tunnel-')?'tunnel':'mcp'))}}>确认</Button></Modal.Footer></Modal.Dialog></Modal.Container></Modal.Backdrop></Modal>
   </div>;
 }
 if(typeof document!=='undefined')createRoot(document.getElementById('root')).render(<App/>);

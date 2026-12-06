@@ -20,10 +20,10 @@ const settings = async () => {
 };
 await fs.mkdir(runtime, { recursive: true });
 const html = await fs.readFile(path.join(base, 'index.html'));
-const ps = async script => {
+const ps = async (script, timeout = 25000) => {
   const encoded = Buffer.from("try{[Console]::OutputEncoding=[Text.Encoding]::UTF8}catch{}; $ErrorActionPreference='Stop'; " + script, 'utf16le').toString('base64');
   try {
-    const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true, timeout: 25000, maxBuffer: 2 * 1024 * 1024 });
+    const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true, timeout, maxBuffer: 2 * 1024 * 1024 });
     return stdout.trim();
   } catch (error) {
     if (error.killed || error.signal) throw new Error('系统状态查询超时，请稍后重试');
@@ -80,25 +80,70 @@ async function findNgrok() {
   }
   return null;
 }
-async function installNgrok() {
-  if (await findNgrok()) return { message: '已检测到 ngrok', ...(await ngrokStatus()) };
-  let winget = '';
+async function findWinget() {
   try {
     const { stdout } = await exec('where.exe', ['winget.exe'], { windowsHide: true, timeout: 5000 });
-    winget = stdout.trim().split(/\r?\n/)[0]?.trim() || '';
+    const first = stdout.trim().split(/\r?\n/)[0]?.trim();
+    if (first) return first;
   } catch {}
-  if (!winget) throw new Error('当前系统未检测到 winget，请前往 https://ngrok.com/download 手动安装 ngrok');
-  try {
-    await exec(winget, ['install', '-e', '--id', 'Ngrok.Ngrok', '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity'], { windowsHide: true, timeout: 180000, maxBuffer: 4 * 1024 * 1024 });
-  } catch (error) {
-    if (!(await findNgrok())) {
-      const detail = String(error.stderr || error.stdout || error.message || '').trim().split(/\r?\n/).slice(-3).join(' ');
-      throw new Error(`自动安装 ngrok 失败：${detail || '请前往 https://ngrok.com/download 手动安装'}`);
-    }
+  const localApp = process.env.LOCALAPPDATA || '';
+  const candidate = localApp ? path.join(localApp, 'Microsoft', 'WindowsApps', 'winget.exe') : '';
+  if (candidate) {
+    try { await fs.access(candidate); return candidate; } catch {}
   }
+  return null;
+}
+async function ensureWinget() {
+  let winget = await findWinget();
+  if (winget) return winget;
+  try {
+    await ps(`Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop`, 30000);
+    winget = await findWinget();
+    if (winget) return winget;
+  } catch {}
+  const bundlePath = path.join(runtime, `winget-${Date.now()}.msixbundle`);
+  try {
+    const res = await fetch('https://aka.ms/getwinget', { signal: AbortSignal.timeout(120000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    await fs.writeFile(bundlePath, Buffer.from(await res.arrayBuffer()));
+    await ps(`Add-AppxPackage -Path '${bundlePath.replace(/'/g, "''")}' -ErrorAction Stop`, 60000);
+    winget = await findWinget();
+    if (winget) return winget;
+  } catch {} finally {
+    await fs.unlink(bundlePath).catch(() => {});
+  }
+  return null;
+}
+async function installNgrok() {
+  if (await findNgrok()) return { message: '已检测到 ngrok', ...(await ngrokStatus()) };
+  const winget = await ensureWinget();
+  if (winget) {
+    try {
+      await exec(winget, ['install', '-e', '--id', 'Ngrok.Ngrok', '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity'], { windowsHide: true, timeout: 180000, maxBuffer: 4 * 1024 * 1024 });
+      const status = await ngrokStatus();
+      if (status.ngrokInstalled) return { message: '已通过 winget 安装 ngrok，请粘贴认证令牌并保存', ...status };
+    } catch {}
+  }
+  const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
+  const url = `https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-${arch}.zip`;
+  const targetDir = path.join(process.env.LOCALAPPDATA || home, 'ngrok');
+  await fs.mkdir(targetDir, { recursive: true });
+  const zipPath = path.join(runtime, `ngrok-download-${Date.now()}.zip`);
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
+    if (!response.ok) throw new Error(`下载失败 (HTTP ${response.status})`);
+    await fs.writeFile(zipPath, Buffer.from(await response.arrayBuffer()));
+    await ps(`Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`, 60000);
+  } catch (error) {
+    throw new Error(`自动安装 ngrok 失败：${error.message}（也可前往 https://ngrok.com/download 手动下载）`);
+  } finally {
+    await fs.unlink(zipPath).catch(() => {});
+  }
+  const exe = await findNgrok();
+  if (!exe) throw new Error(`安装结束但未检测到 ngrok.exe，请前往 https://ngrok.com/download 手动安装`);
+  await exec(exe, ['update'], { windowsHide: true, timeout: 120000 }).catch(() => {});
   const status = await ngrokStatus();
-  if (!status.ngrokInstalled) throw new Error('安装命令已结束但尚未检测到 ngrok，请重启管理台或前往 https://ngrok.com/download 手动安装');
-  return { message: 'ngrok 安装完成，请粘贴认证令牌并保存', ...status };
+  return { message: winget ? '已自动下载并安装最新 ngrok，请粘贴认证令牌并保存' : '当前系统无法启用 winget，已自动通过官方压缩包安装最新 ngrok，请粘贴认证令牌并保存', ...status };
 }
 async function ngrokStatus() {
   const exe = await findNgrok();
@@ -168,11 +213,14 @@ async function startTunnel() {
   if(!executable)throw Error('未检测到 ngrok，请先运行 setup.bat 或手动安装 ngrok');
   const ng = await ngrokStatus();
   if(!ng.ngrokAuthed)throw Error('请先在配置页保存 ngrok 认证令牌');
+  const domain = new URL(cfg.tunnelUrl).hostname;
   const logPath = path.join(runtime, `tunnel-${stamp()}.log`);
   const fd = openSync(logPath, 'a');
   let child;
+  let exited = false;
   try {
-    child = spawn(executable, ['http', '3001', '--url', cfg.tunnelUrl, '--log', 'stdout', '--log-format', 'json'], { cwd: home, windowsHide: true, detached: true, stdio: ['ignore',fd,fd] });
+    child = spawn(executable, ['http', '3001', '--domain', domain, '--log', 'stdout', '--log-format', 'json'], { cwd: home, windowsHide: true, detached: true, stdio: ['ignore',fd,fd] });
+    child.once('exit', () => { exited = true; });
     await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});
     child.unref();
   } finally { closeSync(fd); }
@@ -180,10 +228,12 @@ async function startTunnel() {
     await new Promise(r=>setTimeout(r,500));
     try {
       const data = await fetch('http://127.0.0.1:4040/api/tunnels',{signal:AbortSignal.timeout(1000)}).then(r=>r.json());
-      if(data.tunnels?.some(t=>t.public_url===cfg.tunnelUrl))return {message:'隧道已启动'};
+      if(data.tunnels?.some(t=>t.public_url===cfg.tunnelUrl||t.public_url?.includes(domain)))return {message:'隧道已启动'};
     } catch {}
+    if (exited) break;
   }
-  throw Error('隧道尚未连接，请查看隧道日志');
+  const detail = await tail(logPath).then(t => t.split(/\r?\n/).filter(Boolean).slice(-2).join(' ')).catch(() => '');
+  throw Error(detail ? `隧道启动失败：${detail}` : '隧道尚未连接，请查看隧道日志');
 }
 async function stopTunnel() {
   const pid=await tunnelProcess();
@@ -431,6 +481,15 @@ const server = http.createServer(async (req, res) => {
       else if (url.pathname === '/api/ngrok-auth') result = await exclusive('config', ()=>saveNgrokAuth(body));
       else if (url.pathname === '/api/ngrok-install') result = await exclusive('config', installNgrok);
       else if (url.pathname === '/api/mcp-deps-install') result = await exclusive('gateway', installMcpDeps);
+      else if (url.pathname === '/api/shutdown') {
+        if (body.stopServices !== false) {
+          await stopTunnel().catch(() => {});
+          await stopGateway().catch(() => {});
+        }
+        respond(200, { message: '管理台已退出，可以安全关闭此页面' });
+        setTimeout(() => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 500).unref(); }, 150);
+        return;
+      }
       else if (url.pathname === '/api/directories') result = await exclusive('config', () => saveDirectories(body.directories));
       else if (url.pathname === '/api/probe') result = await exclusive('probe', mcpProbe);
       else if (url.pathname === '/api/project-log') result = { text: await projectLog(body.path) };

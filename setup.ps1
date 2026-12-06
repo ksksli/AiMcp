@@ -48,20 +48,50 @@ if ($NodeVersion -lt [version]'22.12.0') {
 Write-Host "Node.js v$NodeVersionText 满足要求" -ForegroundColor Green
 
 Write-Step '检查 ngrok'
+$LocalNgrok = Join-Path $env:LOCALAPPDATA 'ngrok\ngrok.exe'
 $NgrokCmd = Get-Command ngrok.exe -ErrorAction SilentlyContinue
-if (-not $NgrokCmd) {
+if (-not $NgrokCmd -and -not (Test-Path $LocalNgrok)) {
     $WingetCmd = Get-Command winget.exe -ErrorAction SilentlyContinue
-    if ($WingetCmd) {
-        Write-Host '未检测到 ngrok，尝试通过 winget 自动安装...' -ForegroundColor Yellow
-        & winget install -e --id Ngrok.Ngrok --accept-source-agreements --accept-package-agreements
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host 'winget 自动安装 ngrok 未完成，请手动安装：https://ngrok.com/download' -ForegroundColor Yellow
+    if (-not $WingetCmd) {
+        Write-Host '未检测到 winget，尝试自动安装 winget...' -ForegroundColor Yellow
+        try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop } catch {}
+        $WingetCmd = Get-Command winget.exe -ErrorAction SilentlyContinue
+        if (-not $WingetCmd) {
+            $Bundle = Join-Path $env:TEMP 'Microsoft.DesktopAppInstaller.msixbundle'
+            try {
+                Invoke-WebRequest -UseBasicParsing -Uri 'https://aka.ms/getwinget' -OutFile $Bundle
+                Add-AppxPackage -Path $Bundle -ErrorAction Stop
+            } catch {} finally {
+                Remove-Item -Path $Bundle -Force -ErrorAction SilentlyContinue
+            }
+            $WingetCmd = Get-Command winget.exe -ErrorAction SilentlyContinue
         }
-    } else {
-        Write-Host '未检测到 ngrok，请手动安装后再启动隧道：https://ngrok.com/download' -ForegroundColor Yellow
+    }
+    $InstalledViaWinget = $false
+    if ($WingetCmd) {
+        Write-Host '正在通过 winget 安装 ngrok...' -ForegroundColor Yellow
+        & winget install -e --id Ngrok.Ngrok --accept-source-agreements --accept-package-agreements
+        if ($LASTEXITCODE -eq 0) { $InstalledViaWinget = $true }
+    }
+    if (-not $InstalledViaWinget) {
+        Write-Host '改用官方压缩包自动下载安装 ngrok...' -ForegroundColor Yellow
+        $Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+        $ZipUrl = "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-$Arch.zip"
+        $TargetDir = Join-Path $env:LOCALAPPDATA 'ngrok'
+        New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+        $ZipFile = Join-Path $env:TEMP 'ngrok-v3-windows.zip'
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri $ZipUrl -OutFile $ZipFile
+            Expand-Archive -LiteralPath $ZipFile -DestinationPath $TargetDir -Force
+            Remove-Item -Path $ZipFile -Force -ErrorAction SilentlyContinue
+            Write-Host "已安装 ngrok 到：$LocalNgrok" -ForegroundColor Green
+        } catch {
+            Write-Host "自动下载 ngrok 失败：$($_.Exception.Message)，请手动安装：https://ngrok.com/download" -ForegroundColor Yellow
+        }
     }
 } else {
-    Write-Host "已检测到 ngrok：$($NgrokCmd.Source)" -ForegroundColor Green
+    $FoundPath = if ($NgrokCmd) { $NgrokCmd.Source } else { $LocalNgrok }
+    Write-Host "已检测到 ngrok：$FoundPath" -ForegroundColor Green
 }
 
 Write-Step '安装项目依赖'
