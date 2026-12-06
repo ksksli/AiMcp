@@ -1,0 +1,9 @@
+node_modules/
+public/
+runtime/
+outputs/
+manager-settings.json
+.env
+.env.*
+*.log
+*.lnk
