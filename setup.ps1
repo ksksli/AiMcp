@@ -105,35 +105,61 @@ if ($FoundNgrok -and (Test-Path $FoundNgrok)) {
 
 $NpmMirror = 'https://registry.npmmirror.com'
 
-Write-Step '安装项目依赖（优先使用国内镜像）'
-if (Test-Path (Join-Path $Root 'package-lock.json')) {
+Write-Step '检查并安装项目依赖'
+$LockFile = Join-Path $Root 'package-lock.json'
+$InstalledLock = Join-Path $Root 'node_modules\.package-lock.json'
+$NeedProjectInstall = $true
+if ((Test-Path $InstalledLock) -and (Test-Path (Join-Path $Root 'node_modules\esbuild'))) {
+    if (-not (Test-Path $LockFile) -or ((Get-Item $InstalledLock).LastWriteTime -ge (Get-Item $LockFile).LastWriteTime)) {
+        $NeedProjectInstall = $false
+    }
+}
+if (-not $NeedProjectInstall) {
+    Write-Host '已检测到项目依赖，跳过安装' -ForegroundColor Green
+} elseif (Test-Path $LockFile) {
     & npm ci --registry=$NpmMirror
     if ($LASTEXITCODE -ne 0) {
         Write-Host '国内镜像安装失败，回退到默认 npm 源重试...' -ForegroundColor Yellow
         & npm ci
     }
+    if ($LASTEXITCODE -ne 0) { throw '项目依赖安装失败' }
 } else {
     & npm install --registry=$NpmMirror
     if ($LASTEXITCODE -ne 0) {
         Write-Host '国内镜像安装失败，回退到默认 npm 源重试...' -ForegroundColor Yellow
         & npm install
     }
+    if ($LASTEXITCODE -ne 0) { throw '项目依赖安装失败' }
 }
-if ($LASTEXITCODE -ne 0) { throw '项目依赖安装失败' }
 
-Write-Step '安装全局 MCP 服务依赖 (@wonderwhy-er/desktop-commander, supergateway)'
-$PrevPuppeteerSkip = $env:PUPPETEER_SKIP_DOWNLOAD
-$env:PUPPETEER_SKIP_DOWNLOAD = 'true'
-try {
-    & npm install -g @wonderwhy-er/desktop-commander supergateway --registry=$NpmMirror
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host '国内镜像安装失败，回退到默认 npm 源重试...' -ForegroundColor Yellow
-        & npm install -g @wonderwhy-er/desktop-commander supergateway
+Write-Step '检查并安装全局 MCP 服务依赖 (@wonderwhy-er/desktop-commander, supergateway)'
+$GlobalRoot = ''
+try { $GlobalRoot = (& npm root -g).Trim() } catch {}
+if (-not $GlobalRoot) { $GlobalRoot = Join-Path $env:APPDATA 'npm\node_modules' }
+$MissingMcp = @()
+if (-not (Test-Path (Join-Path $GlobalRoot 'supergateway\dist\index.js')) -and -not (Test-Path (Join-Path $Root 'node_modules\supergateway\dist\index.js'))) {
+    $MissingMcp += 'supergateway'
+}
+if (-not (Test-Path (Join-Path $GlobalRoot '@wonderwhy-er\desktop-commander\dist\index.js')) -and -not (Test-Path (Join-Path $Root 'node_modules\@wonderwhy-er\desktop-commander\dist\index.js'))) {
+    $MissingMcp += '@wonderwhy-er/desktop-commander'
+}
+if ($MissingMcp.Count -eq 0) {
+    Write-Host '已检测到 supergateway 与 Desktop Commander，跳过安装' -ForegroundColor Green
+} else {
+    Write-Host "缺少依赖：$($MissingMcp -join '、')，开始安装..." -ForegroundColor Yellow
+    $PrevPuppeteerSkip = $env:PUPPETEER_SKIP_DOWNLOAD
+    $env:PUPPETEER_SKIP_DOWNLOAD = 'true'
+    try {
+        & npm install -g @MissingMcp --registry=$NpmMirror
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host '国内镜像安装失败，回退到默认 npm 源重试...' -ForegroundColor Yellow
+            & npm install -g @MissingMcp
+        }
+        if ($LASTEXITCODE -ne 0) { throw '全局 MCP 依赖安装失败' }
+    } finally {
+        if ($null -eq $PrevPuppeteerSkip) { Remove-Item Env:PUPPETEER_SKIP_DOWNLOAD -ErrorAction SilentlyContinue }
+        else { $env:PUPPETEER_SKIP_DOWNLOAD = $PrevPuppeteerSkip }
     }
-    if ($LASTEXITCODE -ne 0) { throw '全局 MCP 依赖安装失败' }
-} finally {
-    if ($null -eq $PrevPuppeteerSkip) { Remove-Item Env:PUPPETEER_SKIP_DOWNLOAD -ErrorAction SilentlyContinue }
-    else { $env:PUPPETEER_SKIP_DOWNLOAD = $PrevPuppeteerSkip }
 }
 
 Write-Step '构建前端静态资源'
