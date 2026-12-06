@@ -9,7 +9,7 @@ await fs.mkdir('runtime',{recursive:true});
 const output=path.resolve('runtime/ui-check.mjs');
 await build({entryPoints:['app.jsx'],bundle:true,platform:'node',format:'esm',packages:'external',jsx:'automatic',outfile:output});
 const {App}=await import(pathToFileURL(output));
-for(const [view,title] of [['overview','公网 MCP 地址'],['monitor','日志来源'],['config','授权目录'],['guide','安装与首次启动']]){
+for(const [view,title] of [['overview','公网 MCP 地址'],['monitor','日志来源'],['config','授权目录'],['guide','去 ngrok 官网申请免费公网域名']]){
   const html=renderToString(React.createElement(App,{initialView:view}));
   assert.ok(html.includes(title),view+' content');
   assert.ok(html.includes('card'),view+' HeroUI card');
@@ -36,3 +36,4 @@ const css=await fs.readFile('styles.css','utf8');
 assert.ok(css.includes('@import "@heroui/styles"'));
 assert.ok(!css.includes('{'));
 console.log('PASS: light theme + official HeroUI styles; no custom CSS rules');
+await fs.rm(output,{force:true}).catch(()=>{});

@@ -23,7 +23,13 @@ try{
   await fs.appendFile(logfile,'epoch=2\n');
   assert.ok((await call('project-log',{path:logfile})).text.includes('epoch=2'));
   console.log('PASS: log reads include newly appended lines');
-  const g=await call('gpu');assert.ok(g.gpus.length>0);
+  const g=await call('gpu');
+  assert.ok(Array.isArray(g.gpus));
+  assert.equal(typeof g.available,'boolean');
   for(const gpu of g.gpus){for(const key of ['name','utilization','memoryUsed','memoryTotal','temperature'])assert.ok(gpu[key]!==undefined)}
-  console.log('PASS: structured GPU metrics');
-}finally{server.kill()}
+  console.log(g.gpus.length?'PASS: structured GPU metrics':'PASS: graceful no-GPU response');
+}finally{
+  server.kill();
+  await new Promise(r=>setTimeout(r,200));
+  await fs.rm(fixture,{recursive:true,force:true}).catch(()=>{});
+}

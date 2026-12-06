@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Local MCP manager with HeroUI React components",
   "scripts": {
-    "test": "node --check server.mjs",
+    "test": "node --check server.mjs && node --test polling.test.mjs gpu.test.mjs && node check-ui.mjs",
     "build": "node build.mjs"
   },
   "keywords": [],

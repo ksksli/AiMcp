@@ -10,4 +10,5 @@ await fs.mkdir('public', { recursive: true });
 await build({ entryPoints: ['app.jsx'], bundle: true, minify: true, format: 'esm', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, target: 'es2022', outfile: 'public/app.js', legalComments: 'eof' });
 await promisify(execFile)(process.execPath, ['node_modules/@tailwindcss/cli/dist/index.mjs', '-i', 'styles.css', '-o', 'public/app.css', '--minify'], { windowsHide: true });
 await fs.copyFile('node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff2', 'public/roboto.woff2');
+await fs.copyFile('favicon.svg', 'public/favicon.svg');
 console.log('Built HeroUI React components, official light theme and local assets.');
