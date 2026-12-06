@@ -122,12 +122,19 @@ if (Test-Path (Join-Path $Root 'package-lock.json')) {
 if ($LASTEXITCODE -ne 0) { throw '项目依赖安装失败' }
 
 Write-Step '安装全局 MCP 服务依赖 (@wonderwhy-er/desktop-commander, supergateway)'
-& npm install -g @wonderwhy-er/desktop-commander supergateway --registry=$NpmMirror
-if ($LASTEXITCODE -ne 0) {
-    Write-Host '国内镜像安装失败，回退到默认 npm 源重试...' -ForegroundColor Yellow
-    & npm install -g @wonderwhy-er/desktop-commander supergateway
+$PrevPuppeteerSkip = $env:PUPPETEER_SKIP_DOWNLOAD
+$env:PUPPETEER_SKIP_DOWNLOAD = 'true'
+try {
+    & npm install -g @wonderwhy-er/desktop-commander supergateway --registry=$NpmMirror
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host '国内镜像安装失败，回退到默认 npm 源重试...' -ForegroundColor Yellow
+        & npm install -g @wonderwhy-er/desktop-commander supergateway
+    }
+    if ($LASTEXITCODE -ne 0) { throw '全局 MCP 依赖安装失败' }
+} finally {
+    if ($null -eq $PrevPuppeteerSkip) { Remove-Item Env:PUPPETEER_SKIP_DOWNLOAD -ErrorAction SilentlyContinue }
+    else { $env:PUPPETEER_SKIP_DOWNLOAD = $PrevPuppeteerSkip }
 }
-if ($LASTEXITCODE -ne 0) { throw '全局 MCP 依赖安装失败' }
 
 Write-Step '构建前端静态资源'
 & npm run build
