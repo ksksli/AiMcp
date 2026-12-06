@@ -289,10 +289,14 @@ async function installMcpDeps() {
   const before = await mcpDepsStatus();
   if (before.mcpDepsReady) return { message: 'MCP 运行依赖已就绪', ...before };
   try {
-    await exec('cmd.exe', ['/d', '/c', 'npm', 'install', '-g', ...before.missingMcpDeps], { windowsHide: true, timeout: 180000, maxBuffer: 4 * 1024 * 1024 });
-  } catch (error) {
-    const detail = String(error.stderr || error.stdout || error.message || '').trim().split(/\r?\n/).slice(-3).join(' ');
-    throw new Error(`安装 MCP 依赖失败：${detail || '请检查网络连接后重试'}`);
+    await exec('cmd.exe', ['/d', '/c', 'npm', 'install', '-g', ...before.missingMcpDeps, '--registry=https://registry.npmmirror.com'], { windowsHide: true, timeout: 180000, maxBuffer: 4 * 1024 * 1024 });
+  } catch {
+    try {
+      await exec('cmd.exe', ['/d', '/c', 'npm', 'install', '-g', ...before.missingMcpDeps], { windowsHide: true, timeout: 180000, maxBuffer: 4 * 1024 * 1024 });
+    } catch (error) {
+      const detail = String(error.stderr || error.stdout || error.message || '').trim().split(/\r?\n/).slice(-3).join(' ');
+      throw new Error(`安装 MCP 依赖失败：${detail || '请检查网络连接后重试'}`);
+    }
   }
   cachedGlobalRoot = undefined;
   const after = await mcpDepsStatus();

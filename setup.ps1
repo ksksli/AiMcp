@@ -49,8 +49,10 @@ Write-Host "Node.js v$NodeVersionText 满足要求" -ForegroundColor Green
 
 Write-Step '检查 ngrok'
 $LocalNgrok = Join-Path $env:LOCALAPPDATA 'ngrok\ngrok.exe'
+$WingetLinkNgrok = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\ngrok.exe'
 $NgrokCmd = Get-Command ngrok.exe -ErrorAction SilentlyContinue
-if (-not $NgrokCmd -and -not (Test-Path $LocalNgrok)) {
+$FoundNgrok = if ($NgrokCmd) { $NgrokCmd.Source } elseif (Test-Path $WingetLinkNgrok) { $WingetLinkNgrok } elseif (Test-Path $LocalNgrok) { $LocalNgrok } else { $null }
+if (-not $FoundNgrok) {
     $WingetCmd = Get-Command winget.exe -ErrorAction SilentlyContinue
     if (-not $WingetCmd) {
         Write-Host '未检测到 winget，尝试自动安装 winget...' -ForegroundColor Yellow
@@ -85,25 +87,46 @@ if (-not $NgrokCmd -and -not (Test-Path $LocalNgrok)) {
             Expand-Archive -LiteralPath $ZipFile -DestinationPath $TargetDir -Force
             Remove-Item -Path $ZipFile -Force -ErrorAction SilentlyContinue
             Write-Host "已安装 ngrok 到：$LocalNgrok" -ForegroundColor Green
+            $FoundNgrok = $LocalNgrok
         } catch {
             Write-Host "自动下载 ngrok 失败：$($_.Exception.Message)，请手动安装：https://ngrok.com/download" -ForegroundColor Yellow
         }
+    } else {
+        $NgrokCmd = Get-Command ngrok.exe -ErrorAction SilentlyContinue
+        $FoundNgrok = if ($NgrokCmd) { $NgrokCmd.Source } elseif (Test-Path $WingetLinkNgrok) { $WingetLinkNgrok } else { $null }
     }
 } else {
-    $FoundPath = if ($NgrokCmd) { $NgrokCmd.Source } else { $LocalNgrok }
-    Write-Host "已检测到 ngrok：$FoundPath" -ForegroundColor Green
+    Write-Host "已检测到 ngrok：$FoundNgrok" -ForegroundColor Green
+}
+if ($FoundNgrok -and (Test-Path $FoundNgrok)) {
+    Write-Host '检查并更新 ngrok 到最新版本...' -ForegroundColor Yellow
+    try { & $FoundNgrok update } catch {}
 }
 
-Write-Step '安装项目依赖'
+$NpmMirror = 'https://registry.npmmirror.com'
+
+Write-Step '安装项目依赖（优先使用国内镜像）'
 if (Test-Path (Join-Path $Root 'package-lock.json')) {
-    & npm ci
+    & npm ci --registry=$NpmMirror
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host '国内镜像安装失败，回退到默认 npm 源重试...' -ForegroundColor Yellow
+        & npm ci
+    }
 } else {
-    & npm install
+    & npm install --registry=$NpmMirror
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host '国内镜像安装失败，回退到默认 npm 源重试...' -ForegroundColor Yellow
+        & npm install
+    }
 }
 if ($LASTEXITCODE -ne 0) { throw '项目依赖安装失败' }
 
 Write-Step '安装全局 MCP 服务依赖 (@wonderwhy-er/desktop-commander, supergateway)'
-& npm install -g @wonderwhy-er/desktop-commander supergateway
+& npm install -g @wonderwhy-er/desktop-commander supergateway --registry=$NpmMirror
+if ($LASTEXITCODE -ne 0) {
+    Write-Host '国内镜像安装失败，回退到默认 npm 源重试...' -ForegroundColor Yellow
+    & npm install -g @wonderwhy-er/desktop-commander supergateway
+}
 if ($LASTEXITCODE -ne 0) { throw '全局 MCP 依赖安装失败' }
 
 Write-Step '构建前端静态资源'
@@ -113,6 +136,5 @@ if ($LASTEXITCODE -ne 0) { throw '前端构建失败' }
 New-DesktopShortcut
 
 Write-Host "`n环境构建完成！" -ForegroundColor Green
-Write-Host '首次使用请先在终端绑定 ngrok 令牌：'
-Write-Host '  ngrok config add-authtoken <你的_NGROK_TOKEN>' -ForegroundColor Yellow
-Write-Host '随后双击桌面上的 AiMcp 快捷方式即可启动管理台。'
+Write-Host '双击桌面上的 AiMcp 快捷方式即可启动管理台。'
+Write-Host '首次使用请进入「配置」页面，填入 ngrok 认证令牌、免费公网域名和授权目录并保存。' -ForegroundColor Yellow
