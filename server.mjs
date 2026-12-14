@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import {writeConfig} from './config-write.mjs';
 
 const exec = promisify(execFile);
 const home = process.env.USERPROFILE;
@@ -246,7 +247,6 @@ async function stopTunnel() {
 async function saveTunnel(body) {
   const url=new URL(body.tunnelUrl);
   if(url.protocol!=='https:'||url.username||url.password||url.port||!['','/'].includes(url.pathname)||url.search||url.hash)throw Error('请输入完整 HTTPS 域名，不包含路径');
-  await fs.copyFile(settingsFile,path.join(runtime,`tunnel-config-backup-${stamp()}.json`)).catch(e=>{if(e.code!=='ENOENT')throw e});
   await fs.writeFile(settingsFile,JSON.stringify({tunnelUrl:url.origin,upstreamPort:3001},null,2)+'\n');
   return {message:'已保存，重启隧道后生效'};
 }
@@ -423,18 +423,14 @@ async function saveDirectories(directories) {
     if (!resolved.some(d => d.toLowerCase() === real.toLowerCase())) resolved.push(real);
   }
   const cfg = await config();
-  const backup = path.join(runtime, `config-backup-${stamp()}.json`);
-  await fs.copyFile(configFile, backup);
   cfg.allowedDirectories = resolved;
-  const temp = `${configFile}.${process.pid}.${Date.now()}.manager-tmp`;
   try {
-    await fs.writeFile(temp, JSON.stringify(cfg, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
-    await fs.rename(temp, configFile);
+    await writeConfig(configFile,cfg);
   } catch (error) {
-    await fs.unlink(temp).catch(() => {});
+    if(['EPERM','EACCES','EBUSY'].includes(error.code))throw new Error('配置文件暂时无法写入，请检查占用或权限后重试。');
     throw error;
   }
-  return { message: '目录已保存。点击“重启 MCP”使配置对所有连接生效', backup, directories: resolved };
+  return { message: '目录已保存。点击“重启 MCP”使配置对所有连接生效', directories: resolved };
 }
 async function bodyOf(req) {
   let body = '';

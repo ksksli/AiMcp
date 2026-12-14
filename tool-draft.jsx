@@ -1,11 +1,13 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Button} from '@heroui/react/button';
 import {Card} from '@heroui/react/card';
-import {Ellipsis, Search} from 'lucide-react';
-import {Input} from '@heroui/react/input';
+import {Ellipsis, Search, Wrench} from 'lucide-react';
 import {Modal} from '@heroui/react/modal';
 import {Switch} from '@heroui/react/switch';
 import {TextField} from '@heroui/react/textfield';
+import {
+  CeramicButton, CeramicCard, CeramicInput, CeramicModalDialog, CeramicRecess,
+  CeramicSelect, CeramicSwitchControl
+} from './ceramic.jsx';
 import {
   GROUPS, INVENTORY, IDs, FILE_READ, draft, empty, initialSelection, update, selectOnly,
   diff, equal, search, gatewayFragment, snapshot
@@ -131,104 +133,103 @@ export function ToolPanel({discovered,children,discoveredCount,guard}) {
   const count=value.tools.length;
   const groups=GROUPS.map(name=>({name,items:rows.filter(t=>t.group===name)}));
   const columns=[groups.slice(0,3),groups.slice(3)].map(col=>col.filter(g=>g.items.length)).filter(col=>col.length);
-  const controlStyle={border:'1px solid var(--separator)',padding:'0 12px',height:36,borderRadius:12,fontSize:13,background:'transparent',cursor:'pointer'};
+  const countText = open ? `${count} / ${IDs.length}` : discoveredCount != null ? `已发现 ${discoveredCount}` : '';
   return <section ref={focus} aria-label="MCP 工具" style={{scrollMarginTop:20}}>
-    <Card className="p-6 sm:p-7">
-      <Card.Header className="flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+    <CeramicCard>
+      <Card.Header className="panel-head">
+        <div className="panel-label">
+          <Wrench size={18}/>
           <Card.Title>工具</Card.Title>
-          <span className="text-sm text-muted" data-tool-center="count" aria-live="polite">
-            {open?count+' / '+IDs.length:discoveredCount!=null?'已发现 '+discoveredCount:''}
-          </span>
+          {countText&&<span className="pill-badge" data-tool-center="count" aria-live="polite">{countText}</span>}
         </div>
         <div className="flex items-center gap-2">
-          {open?<><Button size="sm" variant="ghost" onPress={close}>取消</Button>
-            <Button size="sm" data-tool-center="save" variant="primary" isDisabled={!dirty||!!storageIssue} onPress={save}>保存</Button>
+          {open?<><CeramicButton size="sm" variant="ghost" onPress={close}>取消</CeramicButton>
+            <CeramicButton size="sm" data-tool-center="save" variant="primary" isDisabled={!dirty||!!storageIssue} onPress={save}>保存</CeramicButton>
           </>:<>
-            {message==='已保存'&&<span role="status" className="text-xs text-muted">{message}</span>}
-            <Button size="sm" variant="secondary" onPress={enter} data-tool-center="open">编辑</Button>
+            {message==='已保存'&&<span role="status" className="hint">{message}</span>}
+            <CeramicButton size="sm" variant="secondary" onPress={enter} data-tool-center="open">编辑</CeramicButton>
           </>}
         </div>
       </Card.Header>
-      <Card.Content className="mt-5">
+      <Card.Content className="panel-body">
         {!open?children:<>
-          <div className="flex flex-wrap items-center gap-3">
-            <div style={{display:'flex',flex:'1 1 180px',alignItems:'center',gap:10,position:'relative'}}>
-              <Search aria-hidden size={16} style={{position:'absolute',left:12,color:'var(--muted)',zIndex:1,pointerEvents:'none'}}/>
+          <div className="tool-toolbar">
+            <div className="tool-search">
+              <Search aria-hidden size={15} className="tool-search-icon"/>
               <TextField aria-label="搜索工具" className="min-w-0 flex-1" value={query} onChange={setQuery}>
-                <Input variant="secondary" style={{paddingLeft:36,width:'100%'}} placeholder="搜索工具"/>
+                <CeramicInput className="tool-search-input" placeholder="搜索工具名称或标识"/>
               </TextField>
             </div>
-            <select aria-label="类别" style={controlStyle} value={group} onChange={e=>setGroup(e.target.value)}>
+            <CeramicSelect aria-label="类别" value={group} onChange={e=>setGroup(e.target.value)}>
               <option value="">全部类别</option>{GROUPS.map(g=><option key={g}>{g}</option>)}
-            </select>
-            <select aria-label="状态" style={controlStyle} value={mode} onChange={e=>setMode(e.target.value)}>
+            </CeramicSelect>
+            <CeramicSelect aria-label="状态" value={mode} onChange={e=>setMode(e.target.value)}>
               <option value="">全部状态</option><option value="on">已开启</option><option value="off">已关闭</option>
               <option value="diff" disabled={reference===null}>有差异</option>
-            </select>
-            <Button size="sm" variant="ghost" aria-label="更多" data-tool-center="more" onPress={()=>setMore(true)}><Ellipsis size={19}/></Button>
+            </CeramicSelect>
+            <CeramicButton size="sm" variant="secondary" isIconOnly aria-label="更多" data-tool-center="more" onPress={()=>setMore(true)}><Ellipsis size={17}/></CeramicButton>
           </div>
-          <div style={{display:'flex',gap:14,marginTop:10,alignItems:'baseline'}} className="text-xs text-muted">
+          <div className="tool-meta">
             <p>仅保存在此浏览器，不改变运行中的权限。</p>
-            {storageIssue?<p role="alert" className="text-danger">{storageIssue}</p>:message&&<p role="status">{message}</p>}
+            {storageIssue?<p role="alert" className="error-text">{storageIssue}</p>:message&&<p role="status">{message}</p>}
           </div>
           <input ref={file} type="file" hidden accept=".json,application/json" onChange={readFile}/>
-          <div data-tool-center="list" ref={list} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,350px),1fr))',columnGap:40,marginTop:14,maxHeight:'max(280px,calc(100vh - 238px))',overflowY:'auto',overscrollBehavior:'contain',paddingRight:8}}>
-            {columns.map(col=><div key={col[0].name} style={{minWidth:0}}>
-              {col.map(section=><section key={section.name} style={{marginBottom:14}}>
-                <h3 className="text-xs text-muted font-medium" style={{padding:'7px 0'}}>{section.name}</h3>
-                <div className="divide-y divide-separator">
+          <div data-tool-center="list" ref={list} className="tool-list-grid">
+            {columns.map(col=><div key={col[0].name} className="min-w-0">
+              {col.map(section=><section key={section.name} className="tool-group">
+                <h3 className="tool-group-title">{section.name}</h3>
+                <CeramicRecess className="tool-group-box">
                   {section.items.map(t=><Switch key={t.id} size="sm" aria-label={t.title} data-candidate={t.id}
-                    style={{display:'flex',width:'100%',minWidth:0}} isSelected={value.tools.includes(t.id)} onChange={on=>toggle(t,on)}>
-                    <Switch.Content style={{width:'100%',minHeight:48,alignItems:'center',justifyContent:'space-between',gap:12}}>
-                      <span title={t.detail} style={{minWidth:0,display:'flex',alignItems:'baseline',gap:'2px 12px',flexWrap:'wrap'}}>
-                        <span className="text-sm font-medium">{t.title}</span>
-                        <code className="text-xs text-muted" style={{overflowWrap:'anywhere'}}>{t.id}</code>
+                    className="tool-switch" isSelected={value.tools.includes(t.id)} onChange={on=>toggle(t,on)}>
+                    <Switch.Content className="tool-switch-content">
+                      <span title={t.detail} className="tool-switch-meta">
+                        <span className="tool-switch-title">{t.title}</span>
+                        <code className="tool-switch-id">{t.id}</code>
                       </span>
-                      <Switch.Control style={{flexShrink:0}}><Switch.Thumb/></Switch.Control>
+                      <CeramicSwitchControl className="shrink-0"/>
                     </Switch.Content>
                   </Switch>)}
-                </div>
+                </CeramicRecess>
               </section>)}
             </div>)}
-            {!rows.length&&<div style={{padding:'36px 0',textAlign:'center'}}><p className="text-sm text-muted">没有匹配的工具</p><Button size="sm" variant="ghost" onPress={resetFilters}>清除筛选</Button></div>}
+            {!rows.length&&<div className="tool-empty"><p className="hint">没有匹配的工具</p><CeramicButton size="sm" variant="secondary" onPress={resetFilters}>清除筛选</CeramicButton></div>}
           </div>
         </>}
       </Card.Content>
-    </Card>
+    </CeramicCard>
     <Modal isOpen={more||!!confirm} onOpenChange={next=>{if(!next){setMore(false);setConfirm(null)}}}>
-      <Modal.Backdrop><Modal.Container size="md"><Modal.Dialog aria-label={confirm?.title||'更多操作'}>
+      <Modal.Backdrop><Modal.Container size="md"><CeramicModalDialog aria-label={confirm?.title||'更多操作'}>
         <Modal.CloseTrigger/>
         <Modal.Header><Modal.Heading>{confirm?.title||'更多操作'}</Modal.Heading></Modal.Header>
         {confirm?<><Modal.Body><p className="text-sm leading-7 text-muted">{confirm.detail}</p></Modal.Body>
-          <Modal.Footer><Button variant="secondary" onPress={()=>setConfirm(null)}>取消</Button>
-            <Button variant="primary" onPress={()=>{confirm.run();setConfirm(null);}}>{confirm.action}</Button></Modal.Footer>
+          <Modal.Footer><CeramicButton variant="secondary" onPress={()=>setConfirm(null)}>取消</CeramicButton>
+            <CeramicButton variant="primary" onPress={()=>{confirm.run();setConfirm(null);}}>{confirm.action}</CeramicButton></Modal.Footer>
         </>:<Modal.Body>
-          <div style={{display:'grid',gap:20,paddingBottom:12}} className="text-sm">
+          <div className="tool-more-body">
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" isDisabled={count===IDs.length} onPress={()=>replace(selectOnly(IDs),'开启全部工具？')}>全部开启</Button>
-              <Button size="sm" variant="secondary" onPress={()=>replace(selectOnly(FILE_READ),'只保留文件查阅？')}>仅文件查阅</Button>
-              <Button size="sm" variant="danger-soft" isDisabled={!count} onPress={()=>replace({...value,tools:[]},'关闭全部工具？')}>全部关闭</Button>
+              <CeramicButton size="sm" variant="secondary" isDisabled={count===IDs.length} onPress={()=>replace(selectOnly(IDs),'开启全部工具？')}>全部开启</CeramicButton>
+              <CeramicButton size="sm" variant="secondary" onPress={()=>replace(selectOnly(FILE_READ),'只保留文件查阅？')}>仅文件查阅</CeramicButton>
+              <CeramicButton size="sm" variant="danger-soft" isDisabled={!count} onPress={()=>replace({...value,tools:[]},'关闭全部工具？')}>全部关闭</CeramicButton>
             </div>
-            <div style={{display:'grid',gap:10}}>
-              <p className="text-sm text-muted">{reference?(snapshotList?'对照清单':'当前服务')+' · '+reference.length+' 项，增加 '+changes.added.length+' 项，移除 '+changes.removed.length+' 项。':'暂无可对比的清单。'}</p>
-              {mismatch&&!snapshotList&&<p>服务包含未收录的工具，无法整组复制。</p>}
+            <CeramicRecess className="tool-more-box">
+              <p className="hint">{reference?(snapshotList?'对照清单':'当前服务')+' · '+reference.length+' 项，增加 '+changes.added.length+' 项，移除 '+changes.removed.length+' 项。':'暂无可对比的清单。'}</p>
+              {mismatch&&!snapshotList&&<p className="text-xs">服务包含未收录的工具，无法整组复制。</p>}
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="secondary" isDisabled={!reference||(!snapshotList&&mismatch)} onPress={()=>replace(selectOnly(reference),'使用这份清单？')}>使用清单</Button>
-                <Button size="sm" variant="secondary" onPress={()=>{setMore(false);selectFile('snapshot')}}>导入对照</Button>
-                {snapshotList&&<Button size="sm" variant="ghost" onPress={()=>{setSnapshotList(null);setMode('');}}>清除对照</Button>}
+                <CeramicButton size="sm" variant="secondary" isDisabled={!reference||(!snapshotList&&mismatch)} onPress={()=>replace(selectOnly(reference),'使用这份清单？')}>使用清单</CeramicButton>
+                <CeramicButton size="sm" variant="secondary" onPress={()=>{setMore(false);selectFile('snapshot')}}>导入对照</CeramicButton>
+                {snapshotList&&<CeramicButton size="sm" variant="ghost" onPress={()=>{setSnapshotList(null);setMode('');}}>清除对照</CeramicButton>}
               </div>
-            </div>
+            </CeramicRecess>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" onPress={()=>{setMore(false);selectFile('draft')}}>导入设置</Button>
-              <Button size="sm" variant="secondary" onPress={()=>downloadDraft(value)}>导出设置</Button>
+              <CeramicButton size="sm" variant="secondary" onPress={()=>{setMore(false);selectFile('draft')}}>导入设置</CeramicButton>
+              <CeramicButton size="sm" variant="secondary" onPress={()=>downloadDraft(value)}>导出设置</CeramicButton>
             </div>
-            <details><summary className="cursor-pointer">查看配置</summary>
-              <pre className="mt-2 whitespace-pre-wrap break-words text-xs">{JSON.stringify(gatewayFragment(value),null,2)}</pre>
+            <details className="tool-more-code"><summary className="cursor-pointer font-medium">查看配置</summary>
+              <pre className="mt-3 whitespace-pre-wrap break-words text-xs">{JSON.stringify(gatewayFragment(value),null,2)}</pre>
             </details>
           </div>
         </Modal.Body>}
-      </Modal.Dialog></Modal.Container></Modal.Backdrop>
+      </CeramicModalDialog></Modal.Container></Modal.Backdrop>
     </Modal>
   </section>;
 }

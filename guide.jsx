@@ -1,15 +1,15 @@
 import React from 'react';
-import {Card} from '@heroui/react/card';
+import {CeramicCard, CeramicRecess} from './ceramic.jsx';
 
 function Step({number,title,children}) {
   return <section className="step">
-    <span className="step-num">{number}</span>
-    <div><h2>{title}</h2>{children}</div>
+    <CeramicRecess as="span" className="step-num">{String(number).padStart(2,'0')}</CeramicRecess>
+    <div className="min-w-0"><h2>{title}</h2>{children}</div>
   </section>;
 }
 
 export function Guide({goTo}) {
-  return <Card className="steps">
+  return <CeramicCard className="steps">
     <Step number="1" title="去 ngrok 官网申请免费公网域名">
       <p>登录 <a href="https://dashboard.ngrok.com/" target="_blank" rel="noreferrer">ngrok 控制台</a>，复制认证令牌（Authtoken），领取固定域名（Static Domain）。</p>
       <p>认证令牌用于连接 ngrok，不能限制谁能访问你的公网地址。</p>
@@ -27,5 +27,5 @@ export function Guide({goTo}) {
       <p>在支持自定义 MCP 的应用中新增服务器，粘贴完整地址并连接。使用 Gemini 可参考 <a href="https://developers.google.com/connected-apps/mcp/dev-mode/usage" target="_blank" rel="noreferrer">官方说明</a>。</p>
       <p>请勿公开分享连接地址。不用时，回到「概览」停止隧道。</p>
     </Step>
-  </Card>;
+  </CeramicCard>;
 }

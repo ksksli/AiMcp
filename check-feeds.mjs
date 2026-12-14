@@ -12,6 +12,7 @@ let source=await fs.readFile('server.mjs','utf8');
 source=source.replace("path.join(home, '.claude-server-commander', 'config.json')",JSON.stringify(cfg)).replaceAll('3002','3902');
 await fs.writeFile(path.join(fixture,'server.mjs'),source);
 await fs.copyFile('index.html',path.join(fixture,'index.html'));
+await fs.copyFile('config-write.mjs',path.join(fixture,'config-write.mjs'));
 const server=spawn(process.execPath,[path.join(fixture,'server.mjs')],{windowsHide:true,stdio:'ignore'});
 async function call(route,body){
   const r=await fetch('http://127.0.0.1:3902/api/'+route,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-MCP-Manager':'1'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});

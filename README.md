@@ -57,13 +57,13 @@ MCP 与隧道启动后的输出持续写入 `runtime/gateway-*.log`、`runtime/t
 
 - `manager-settings.json`：本机隧道域名；缺失时使用空域名，先在页面配置后再启动隧道。示例见 `manager-settings.example.json`。
 - `%USERPROFILE%\.claude-server-commander\config.json`：Desktop Commander 配置。缺失时创建空授权目录和默认命令限制，不覆盖现有配置。
-- `runtime/`：服务日志、配置备份与生成的网关启动配置。
+- `runtime/`：服务日志与生成的网关启动配置。
 
-目录保存后重启 MCP 生效，域名保存后重启隧道生效。配置保存前会生成本机备份。
+目录保存后重启 MCP 生效，域名保存后重启隧道生效。
 
 目录授权约束文件工具，终端不是目录沙箱，仍以当前 Windows 用户身份运行。当前公网 MCP 未启用鉴权，持有公网地址的人可能调用工具，应只连接可信客户端并在闲置时停止隧道。管理台本身不通过 ngrok 暴露。
 
-本机配置、认证信息、日志、备份、依赖和构建产物均不提交到仓库。
+本机配置、认证信息、日志、依赖和构建产物均不提交到仓库。
 
 ## 开发与检查
 

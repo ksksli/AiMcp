@@ -2,4 +2,6 @@
 @import "@heroui/styles";
 @source "./index.html";
 @source "./app.jsx";
+@source "./ceramic.jsx";
 @source "./guide.jsx";
+@source "./tool-draft.jsx";
